@@ -33,6 +33,13 @@ export interface Finding {
 
 export type Confidence = 'insufficient' | 'low' | 'medium' | 'high';
 
+/** Rubric dimensions the model scores, each 0 (hand-written) to 100 (AI-generated). */
+export type DimensionKey = 'comment_style' | 'naming_and_structure' | 'error_handling' | 'specificity' | 'polish';
+
+export type ModelDimensions = Partial<Record<DimensionKey, number>>;
+
+export type ModelConsistency = 'aligned' | 'mixed' | 'conflicting' | 'unavailable';
+
 export interface ModelResult {
   name: string;
   status: 'ok' | 'partial' | 'failed' | 'skipped';
@@ -40,6 +47,10 @@ export interface ModelResult {
   score: number | null;
   summary?: string;
   chunksAnalyzed: number;
+  /** Weighted standard deviation between chunk scores, in percentage points. */
+  spread: number | null;
+  consistency: ModelConsistency;
+  dimensions: ModelDimensions;
   /** Paths of files the model actually reviewed. */
   filesReviewed: string[];
   findings: Finding[];
@@ -61,6 +72,8 @@ export interface RepoReport {
   confidence: Confidence;
   heuristicScore: number | null;
   model: ModelResult;
+  /** Weights actually used to blend the heuristic and model scores (null when the model did not run). */
+  blend: { heuristic: number; model: number } | null;
   stats: {
     filesDiscovered: number;
     filesAnalyzed: number;

@@ -6,7 +6,7 @@ Enter a GitHub username or repository URL; get an estimate of how much AI was us
 - `worker/` — Cloudflare Worker API
   - `scanner/` GitHub REST scanning · `detection/` indicator library · `ai/` NVIDIA API · `scoring/` scoring · `routes/` endpoints
 
-The score combines an internal heuristic indicator library (45%) with an NVIDIA model review (55%). It is an estimate, not proof of authorship. Without `NVIDIA_API_KEY` the model step is reported as skipped and only heuristics are used.
+The score blends a 25-indicator heuristic library with an NVIDIA model review. The model normally contributes 55%; it drops to 45% when it disagrees with the heuristics by 30 points or more, and to 35% when its own chunks contradict each other. Disagreement also lowers the confidence level. It is an estimate, not proof of authorship. Without `NVIDIA_API_KEY` the model step is reported as skipped and only heuristics are used.
 
 ## 1. Install
 
@@ -18,6 +18,8 @@ npm test            # self-check of scanner filters, detection and scoring
 ## 2. NVIDIA API key
 
 Get a key at https://build.nvidia.com. Model is set by `NVIDIA_MODEL` in `wrangler.jsonc` (default `nvidia/nemotron-3.5-lightning-30b-a3b`).
+
+Each code chunk is scored 0–100 on five rubric dimensions (comment style, naming and structure, error handling, generic scaffolding, uniformity and boilerplate) plus an overall score. Chunk scores are averaged by size, and the report shows the dimension scores and how far apart the chunks landed.
 
 - Local: copy `.env.example` to `.dev.vars` and set `NVIDIA_API_KEY`.
 - Production: `npx wrangler secret put NVIDIA_API_KEY`

@@ -1,10 +1,10 @@
 // Self-check for pure logic: run with `npm test` (Node 22.18+ strips TypeScript types natively).
 import assert from 'node:assert/strict';
-import { buildChunks, parseModelJson } from './ai/nvidia.ts';
+import { aggregateChunkScores, buildChunks, chunkScore, parseModelJson, scoreFromDimensions } from './ai/nvidia.ts';
 import { runDetection } from './detection/indicators.ts';
 import { isAnalyzable, isValidGitHubToken, selectFiles } from './scanner/github.ts';
 import { parseTarget } from './scanner/target.ts';
-import { band, combine, heuristicScore } from './scoring/score.ts';
+import { band, combine, heuristicScore, modelWeight } from './scoring/score.ts';
 import type { SourceFile } from './types.ts';
 
 // Target parsing
@@ -59,7 +59,7 @@ export function calculateTotal${i}(value: number): number {
 const aiFiles = [file('src/a.ts', aiCode), file('src/b.ts', aiCode), file('src/c.ts', aiCode), file('src/d.ts', aiCode), file('src/e.ts', aiCode)];
 const aiFindings = runDetection({ files: aiFiles, readme: '## 🚀 Features\n## 📦 Installation\n## Usage\n## Contributing\n## License', commits: [{ message: 'Initial commit', date: '2025-01-01T00:00:00Z' }], totalLines: 500 });
 const aiIds = aiFindings.filter((f) => f.kind === 'ai').map((f) => f.id);
-for (const id of ['ai-placeholder-phrases', 'ai-narrating-comments', 'ai-emoji-output', 'ai-uniform-docstrings', 'ai-generic-readme', 'ai-bulk-commit']) {
+for (const id of ['ai-placeholder-phrases', 'ai-narrating-comments', 'ai-emoji-output', 'ai-uniform-docstrings', 'ai-generic-readme', 'ai-bulk-commit', 'ai-jsdoc-boilerplate']) {
   assert.ok(aiIds.includes(id), `expected ${id}, got ${aiIds}`);
 }
 const aiHeuristic = heuristicScore(aiFindings);
@@ -116,5 +116,78 @@ assert.deepEqual(
   ['src/a b.ts', 'lib/c.py'],
 );
 assert.equal(buildChunks(Array.from({ length: 20 }, (_, i) => file(`f${i}.ts`, 'x'.repeat(5000)))).length, 3);
+
+// New AI-side indicators: tag-heavy docs, formal comment prose, generic TODOs
+const aiExtraCode = Array.from({ length: 6 }, (_, i) => `/**
+ * Note: this ensures item ${i} is valid before use.
+ * @param {number} value - the input value
+ * @returns {number} the computed total
+ */
+export function calculateTotal${i}(value: number): number {
+  // TODO: implement real error handling
+  // Remember to validate the input before calling this.
+  return value * 2;
+}`).join('\n');
+const aiExtraFindings = runDetection({
+  files: [file('src/doc1.ts', aiExtraCode), file('src/doc2.ts', aiExtraCode)],
+  readme: null,
+  commits: [],
+  totalLines: 120,
+});
+const aiExtraIds = aiExtraFindings.filter((f) => f.kind === 'ai').map((f) => f.id);
+for (const id of ['ai-jsdoc-boilerplate', 'ai-formal-connective-comments', 'ai-placeholder-todos']) {
+  assert.ok(aiExtraIds.includes(id), `expected ${id}, got ${aiExtraIds}`);
+}
+
+// New human-side indicators: native-language comments, long functions, terse names, owned TODOs
+const longBody = Array.from({ length: 73 }, (_, k) => `  tmp = tmp + ${k};`).join('\n');
+const humanExtraCode = [
+  '// TODO(alice): replan this once the API stabilises',
+  '// \u8fd9\u4e2a\u51fd\u6570\u5904\u7406\u8fb9\u7f18\u60c5\u51b5',
+  '// FIXME: 2024-03-11 breaks on empty input',
+  'function cb(e, i, t) {',
+  '  var tmp = 0;',
+  longBody,
+  '  return tmp;',
+  '}',
+  'function ab(x) { return x; }',
+  'function cd(x) { return x + 1; }',
+  'const ef = (x) => x * 2;',
+  'const gh = 1;',
+  'const ij = 2;',
+  'const kl = 3;',
+  'const mn = 4;',
+  'const op = 5;',
+].join('\n');
+const humanExtraFindings = runDetection({
+  files: [file('lib/legacy.js', humanExtraCode, 'JavaScript'), file('lib/legacy2.js', humanExtraCode, 'JavaScript')],
+  readme: null,
+  commits: [],
+  totalLines: 400,
+});
+const humanExtraIds = humanExtraFindings.filter((f) => f.kind === 'human').map((f) => f.id);
+for (const id of ['human-non-english-comments', 'human-long-functions', 'human-terse-identifiers', 'human-todo-ownership']) {
+  assert.ok(humanExtraIds.includes(id), `expected ${id}, got ${humanExtraIds}`);
+}
+assert.ok(!humanExtraIds.includes('ai-placeholder-todos'), 'owned TODOs must not count as AI placeholders');
+
+// Model rubric, chunk agreement and disagreement-aware blending
+assert.equal(scoreFromDimensions({ comment_style: 90, naming_and_structure: 80, error_handling: 70, specificity: 85, polish: 90 }), 84);
+assert.equal(scoreFromDimensions({}), null);
+assert.equal(chunkScore({ dimensions: { comment_style: 100, naming_and_structure: 100, error_handling: 100, specificity: 100, polish: 100 } }), 100);
+assert.equal(chunkScore({ ai_score: 40 }), 40);
+assert.equal(chunkScore({ ai_score: 90, dimensions: { comment_style: 50, naming_and_structure: 50, error_handling: 50, specificity: 50, polish: 50 } }), 60);
+assert.deepEqual(aggregateChunkScores([{ score: 80, size: 1000 }, { score: 82, size: 1000 }]), { score: 81, spread: 1, consistency: 'aligned' });
+assert.deepEqual(aggregateChunkScores([{ score: 20, size: 1000 }, { score: 90, size: 1000 }]), { score: 55, spread: 35, consistency: 'conflicting' });
+const dimsReply = parseModelJson('{"dimensions":{"comment_style":70},"confidence":"low"}');
+assert.equal(dimsReply.dimensions?.comment_style, 70);
+assert.throws(() => parseModelJson('{"summary":"no score here"}'));
+
+assert.equal(modelWeight(90, 20, 'conflicting'), 0.35);
+assert.equal(modelWeight(90, 20, 'aligned'), 0.45);
+assert.equal(modelWeight(60, 80, 'aligned'), 0.55);
+assert.equal(modelWeight(null, 50), 0);
+assert.equal(combine(20, 90, aiFindings, 2000, 10, 'conflicting').score, 45);
+assert.notEqual(combine(20, 90, aiFindings, 2000, 10, 'conflicting').confidence, 'high');
 
 console.log(`OK  ai sample=${aiHeuristic}  human sample=${humanHeuristic}`);

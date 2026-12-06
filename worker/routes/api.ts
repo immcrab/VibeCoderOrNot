@@ -2,14 +2,14 @@ import { analyzeWithModel } from '../ai/nvidia.ts';
 import { runDetection } from '../detection/indicators.ts';
 import { fetchRepoContents, getRepoMeta, GitHubError, listUserRepos } from '../scanner/github.ts';
 import { isValidRepo, isValidUser } from '../scanner/target.ts';
-import { band, combine, DISCLAIMER, heuristicScore, summarizeAccount } from '../scoring/score.ts';
+import { band, combine, DISCLAIMER, heuristicScore, modelWeight, summarizeAccount } from '../scoring/score.ts';
 import type { Env } from '../env.ts';
 import type { RepoReport } from '../types.ts';
 
 const REPORT_TTL = 60 * 60 * 24 * 7;
 const USER_TTL = 60 * 10;
 const MAX_SUMMARY_REPOS = 500;
-const REPORT_VERSION = 'v2';
+const REPORT_VERSION = 'v3';
 
 const reportKey = (fullName: string) => `report:${REPORT_VERSION}:${fullName.toLowerCase()}`;
 
@@ -57,7 +57,16 @@ export async function analyzeRepo(env: Env, owner: string, name: string, refresh
   const model = await analyzeWithModel(env, contents.files);
   const findings = [...heuristicFindings, ...model.findings];
   const heuristic = heuristicScore(heuristicFindings);
-  const { score, confidence } = combine(heuristic, model.score, heuristicFindings, linesAnalyzed, contents.files.length);
+  const { score, confidence } = combine(
+    heuristic,
+    model.score,
+    heuristicFindings,
+    linesAnalyzed,
+    contents.files.length,
+    model.consistency,
+  );
+  const modelShare = modelWeight(model.score, heuristic, model.consistency);
+  const blend = model.score === null ? null : { heuristic: Math.round((1 - modelShare) * 100) / 100, model: Math.round(modelShare * 100) / 100 };
 
   const report: RepoReport = {
     repo: meta,
@@ -66,6 +75,7 @@ export async function analyzeRepo(env: Env, owner: string, name: string, refresh
     confidence,
     heuristicScore: linesAnalyzed ? heuristic : null,
     model,
+    blend,
     stats: {
       filesDiscovered: contents.filesDiscovered,
       filesAnalyzed: contents.files.length,

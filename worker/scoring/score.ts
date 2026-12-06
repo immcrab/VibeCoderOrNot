@@ -1,8 +1,14 @@
-import type { Confidence, Finding, RepoReport } from '../types.ts';
+import type { Confidence, Finding, ModelConsistency, RepoReport } from '../types.ts';
 
 /** Pseudo-evidence on each side so a handful of weak signals cannot swing the score to an extreme. */
 const PRIOR = 2;
-const MODEL_WEIGHT = 0.55;
+/** How much the model counts when it and the heuristics broadly agree. */
+export const MODEL_WEIGHT = 0.55;
+/** The model is pulled back when it disagrees with the heuristics… */
+const DISAGREEING_MODEL_WEIGHT = 0.45;
+/** …and pulled back further when its own chunks contradict each other. */
+const CONFLICTING_MODEL_WEIGHT = 0.35;
+const DISAGREE_POINTS = 30;
 const MIN_LINES = 40;
 
 export const DISCLAIMER =
@@ -29,16 +35,29 @@ export function heuristicScore(findings: Finding[]): number {
   return Math.round((100 * (ai + PRIOR)) / (ai + human + 2 * PRIOR));
 }
 
+/**
+ * Weight given to the model score. Agreement between the two sources is treated as evidence and
+ * disagreement as uncertainty, so a single confident-but-odd model review cannot dominate a report.
+ */
+export function modelWeight(model: number | null, heuristic: number, consistency?: ModelConsistency): number {
+  if (model === null) return 0;
+  if (consistency === 'conflicting') return CONFLICTING_MODEL_WEIGHT;
+  if (Math.abs(model - heuristic) >= DISAGREE_POINTS) return DISAGREEING_MODEL_WEIGHT;
+  return MODEL_WEIGHT;
+}
+
 export function combine(
   heuristic: number,
   model: number | null,
   findings: Finding[],
   lines: number,
   files: number,
+  consistency?: ModelConsistency,
 ): { score: number | null; confidence: Confidence } {
   if (lines < MIN_LINES || files === 0) return { score: null, confidence: 'insufficient' };
 
-  const score = model === null ? heuristic : Math.round(MODEL_WEIGHT * model + (1 - MODEL_WEIGHT) * heuristic);
+  const weight = modelWeight(model, heuristic, consistency);
+  const score = model === null ? heuristic : Math.round(weight * model + (1 - weight) * heuristic);
 
   const signals = findings.filter((f) => f.source === 'heuristic' && f.kind !== 'uncertain').length;
   let points = 0;
@@ -47,8 +66,10 @@ export function combine(
   if (files >= 5) points++;
   if (signals >= 3) points++;
   if (model !== null) points++;
-  if (model !== null && Math.abs(model - heuristic) < 20) points++;
-  const confidence: Confidence = points >= 5 ? 'high' : points >= 3 ? 'medium' : 'low';
+  if (model !== null && consistency !== 'conflicting' && Math.abs(model - heuristic) < 20) points++;
+  let confidence: Confidence = points >= 5 ? 'high' : points >= 3 ? 'medium' : 'low';
+  // Contradictory chunks mean the estimate should not claim high confidence, however much code was read.
+  if (consistency === 'conflicting' && confidence === 'high') confidence = 'medium';
   return { score, confidence };
 }
 

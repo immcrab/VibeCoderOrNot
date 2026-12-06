@@ -26,6 +26,7 @@ const MAX_EVIDENCE = 4;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
 const HASH_COMMENT_LANGS = new Set(['Python', 'PHP']);
+const C_LIKE = new Set(['JavaScript', 'TypeScript', 'Java', 'C#', 'Go', 'Rust', 'C', 'C++', 'PHP']);
 
 /** Returns the comment text of a line, or null when the line is not a comment. */
 export function commentText(line: string, language: string): string | null {
@@ -230,7 +231,7 @@ export const INDICATORS: Indicator[] = [
       if (!readme) return null;
       const headings = readme.split('\n').map((l, i) => ({ l: l.trim(), i })).filter((h) => /^#{1,3}\s/.test(h.l));
       const stock = headings.filter((h) =>
-        /(features|installation|getting started|usage|contributing|license|tech stack|prerequisites|project structure|acknowledg)/i.test(h.l),
+        /(features|installation|getting started|usage|contributing|license|tech stack|prerequisites|project structure|acknowledg|table of contents|built with|made with|faq|roadmap)/i.test(h.l),
       );
       const emoji = headings.filter((h) => /[\u{1F300}-\u{1FAFF}✨⚙⚡]/u.test(h.l));
       const strength = clamp(stock.length / 6) * 0.6 + clamp(emoji.length / 3) * 0.4;
@@ -258,6 +259,125 @@ export const INDICATORS: Indicator[] = [
     },
   },
 
+  {
+    id: 'ai-jsdoc-boilerplate',
+    name: 'Tag-heavy doc comments',
+    kind: 'ai',
+    weight: 2,
+    description: 'Formal @param/@returns blocks on most functions, including trivial ones.',
+    detect({ files }) {
+      const tagRe = /^\s*\*?\s*@(param|arg|argument|returns?|throws?|example|template|deprecated|see)\b/;
+      const tags: LineMatch[] = [];
+      for (const file of files) {
+        if (!['JavaScript', 'TypeScript', 'Java', 'C#', 'PHP'].includes(file.language)) continue;
+        file.content.split('\n').forEach((line, i) => {
+          if (tagRe.test(line)) tags.push({ path: file.path, line: i + 1, snippet: line.trim().slice(0, 200) });
+        });
+      }
+      if (tags.length < 6) return null;
+      const { functions } = countDocumentedFunctions(files);
+      if (functions < 4) return null;
+      const ratio = tags.length / functions;
+      return ratio >= 1.2 ? { strength: clamp((ratio - 1) / 2), evidence: pick(tags) } : null;
+    },
+  },
+  {
+    id: 'ai-formal-connective-comments',
+    name: 'Formal prose connectives in comments',
+    kind: 'ai',
+    weight: 1.5,
+    description: 'Comments that open with "Note:", "Important:", "Additionally" or "This ensures…", the voice of generated explanations.',
+    detect({ files }) {
+      const re =
+        /^(note|important|warning|tip|remember|additionally|furthermore|moreover|however|therefore|this ensures|this allows|this makes sure|make sure|be aware|keep in mind|it'?s worth noting|as a result|in summary|overall)\b[:,]?/i;
+      const hits = scan(files, re, true);
+      return hits.length >= 3 ? { strength: clamp(hits.length / 6), evidence: pick(hits) } : null;
+    },
+  },
+  {
+    id: 'ai-verbose-descriptive-names',
+    name: 'Over-descriptive identifiers',
+    kind: 'ai',
+    weight: 1.2,
+    description: 'Long, fully spelled-out names such as handleUserAuthenticationSuccess, more common in generated code than in names people type by hand.',
+    detect({ files }) {
+      const re = /\b(?:function|const|let|var|def|fn|struct|class|interface|type)\s+([A-Za-z_$][\w$]*)/g;
+      const long: LineMatch[] = [];
+      let total = 0;
+      let longCount = 0;
+      let chars = 0;
+      for (const file of files) {
+        if (!['JavaScript', 'TypeScript', 'Python', 'Go', 'Rust', 'Java', 'C#', 'PHP'].includes(file.language)) continue;
+        file.content.split('\n').forEach((line, i) => {
+          for (const m of line.matchAll(re)) {
+            const name = m[1];
+            if (name.length < 4 || /^[A-Z_]+$/.test(name)) continue;
+            total++;
+            chars += name.length;
+            if (name.length >= 16) {
+              longCount++;
+              if (long.length < 40) long.push({ path: file.path, line: i + 1, snippet: line.trim().slice(0, 200) });
+            }
+          }
+        });
+      }
+      if (total < 30) return null;
+      const mean = chars / total;
+      const share = longCount / total;
+      if (mean < 11.5 || share < 0.2) return null;
+      return { strength: clamp((mean - 11) / 8) * clamp(share / 0.35), evidence: pick(long) };
+    },
+  },
+  {
+    id: 'ai-placeholder-todos',
+    name: 'Generic placeholder TODOs',
+    kind: 'ai',
+    weight: 1.5,
+    description: 'TODO/FIXME notes that ask for a feature in the abstract ("implement error handling"), with no owner or date.',
+    detect({ files }) {
+      const re =
+        /\b(todo|fixme)\b[^\n]{0,20}\b(implement|add|replace|handle|configure|write|create|update|use|proper|real|actual|error handling|authentication|validation|tests?|logic|feature)\b/i;
+      const owned = /\b(todo|fixme)\s*(\(\s*[A-Za-z][\w.-]{1,20}\s*\)|@[A-Za-z0-9_-]{2,}|[-:]\s*(19|20)\d{2}[-/])/i;
+      const hits = scan(files, re, true).filter((h) => !owned.test(h.snippet));
+      return hits.length >= 2 ? { strength: clamp(hits.length / 5), evidence: pick(hits) } : null;
+    },
+  },
+  {
+    id: 'ai-perfect-formatting',
+    name: 'Hyper-consistent formatting',
+    kind: 'ai',
+    weight: 1.2,
+    description: 'Every file indented the same way, no trailing whitespace and no stylistic drift — typical of a single generator pass.',
+    detect({ files }) {
+      const code = files.filter((f) => C_LIKE.has(f.language) && f.lines >= 30);
+      const totalLines = code.reduce((a, f) => a + f.lines, 0);
+      if (code.length < 4 || totalLines < 400) return null;
+      const drift: Evidence[] = [];
+      let clean = 0;
+      for (const file of code) {
+        const body = file.content.split('\n');
+        const tabs = body.filter((l) => /^\t/.test(l)).length;
+        const trailing = body.filter((l) => /[ \t]+$/.test(l) && l.trim() !== '').length;
+        const statements = body.filter((l) => l.trim() !== '' && commentText(l, file.language) === null);
+        const semis = statements.length ? statements.filter((l) => /;\s*$/.test(l)).length / statements.length : 0;
+        const mixedSemis = semis > 0.1 && semis < 0.9;
+        if (tabs <= 1 && trailing <= 1 && !mixedSemis) clean++;
+        else if (drift.length < MAX_EVIDENCE) {
+          drift.push({
+            path: file.path,
+            snippet: `${tabs} tab-indented and ${trailing} trailing-whitespace lines${mixedSemis ? ', mixed semicolons' : ''}`,
+          });
+        }
+      }
+      const share = clean / code.length;
+      if (share < 0.75) return null;
+      const evidence = drift.length
+        ? drift
+        : code.slice(0, MAX_EVIDENCE).map((f) => ({ path: f.path, snippet: 'no tabs, no trailing whitespace, consistent punctuation' }));
+      return { strength: clamp((share - 0.7) / 0.3) * 0.9, evidence };
+    },
+  },
+
   // ---------- Human-associated ----------
   {
     id: 'human-informal-comments',
@@ -267,7 +387,7 @@ export const INDICATORS: Indicator[] = [
     description: 'Comments with personal voice: hacks, FIXMEs, uncertainty, frustration.',
     detect({ files }) {
       const re =
-        /\b(hack(y|ish)?|fixme|xxx|kludge|wtf|lol|lmao|idk|dunno|ugh|damn|crap|shit|fuck\w*|no idea|not sure (why|if|how)|for some reason|don'?t touch|temp(orary)? fix|quick fix|works for now|i think|i guess|i hate|gross|janky|yolo)\b/i;
+        /\b(hack(y|ish)?|fixme|xxx|kludge|wtf|lol|lmao|idk|dunno|ugh|meh|whatever|damn|crap|shit|fuck\w*|no idea|not sure (why|if|how)|for some reason|don'?t touch|temp(orary)? fix|quick fix|works for now|i think|i guess|i hate|gross|janky|yolo|copied from|stolen from|from stack ?overflow|note to self|not my code|legacy code)\b/i;
       const hits = scan(files, re, true);
       return hits.length ? { strength: clamp(hits.length / 3), evidence: pick(hits) } : null;
     },
@@ -341,6 +461,22 @@ export const INDICATORS: Indicator[] = [
           }
         }
       }
+      for (const f of files) {
+        if (!['JavaScript', 'TypeScript'].includes(f.language) || f.lines < 40) continue;
+        const statements = f.content.split('\n').filter((l) => l.trim() !== '' && commentText(l, f.language) === null);
+        if (statements.length < 20) continue;
+        const semis = statements.filter((l) => /;\s*$/.test(l)).length / statements.length;
+        if (semis > 0.15 && semis < 0.85) {
+          types++;
+          evidence.push({ path: f.path, snippet: `mixed semicolon style: ${Math.round(semis * 100)}% of statements end with ";"` });
+          break;
+        }
+      }
+      const trailing = files.find((f) => f.content.split('\n').filter((l) => l.trim() !== '' && /[ \t]+$/.test(l)).length >= 3);
+      if (trailing) {
+        types++;
+        evidence.push({ path: trailing.path, snippet: 'trailing whitespace left in place' });
+      }
       if (camel >= 3 && snake >= 3) {
         types++;
         evidence.push({ path: 'JS/TS files', snippet: `${camel} camelCase vs ${snake} snake_case identifiers` });
@@ -387,6 +523,109 @@ export const INDICATORS: Indicator[] = [
       return density < 0.04
         ? { strength: clamp((0.04 - density) / 0.03), evidence: [{ path: `${code.length} files`, snippet: `${(density * 100).toFixed(1)}% of lines are comments` }] }
         : null;
+    },
+  },
+  {
+    id: 'human-non-english-comments',
+    name: 'Comments in another language',
+    kind: 'human',
+    weight: 1.5,
+    description: 'Comments written in a non-Latin script, a common trace of a human author working in their first language.',
+    detect({ files }) {
+      const re = /[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+      const hits = scan(files, re, true);
+      return hits.length >= 2 ? { strength: clamp(hits.length / 6), evidence: pick(hits) } : null;
+    },
+  },
+  {
+    id: 'human-long-functions',
+    name: 'Long, sprawling functions',
+    kind: 'human',
+    weight: 1.5,
+    description: 'Functions that grew past 70 lines, typical of iterative editing rather than generated units.',
+    detect({ files }) {
+      const hits: LineMatch[] = [];
+      let functions = 0;
+      for (const file of files) {
+        if (file.lines < 60) continue;
+        const lines = file.content.split('\n');
+        if (file.language === 'Python') {
+          lines.forEach((line, i) => {
+            if (!/^\s*(async\s+)?def\s+\w+/.test(line)) return;
+            functions++;
+            const indent = line.length - line.trimStart().length;
+            let end = i + 1;
+            while (end < lines.length) {
+              const next = lines[end];
+              if (next.trim() !== '' && next.length - next.trimStart().length <= indent) break;
+              end++;
+            }
+            if (end - i >= 70) hits.push({ path: file.path, line: i + 1, snippet: `function spans ${end - i} lines: ${line.trim().slice(0, 120)}` });
+          });
+        } else if (C_LIKE.has(file.language)) {
+          lines.forEach((line, i) => {
+            if (!FUNCTION_RE.test(line)) return;
+            functions++;
+            let depth = 0;
+            let opened = false;
+            let end = i;
+            for (; end < lines.length; end++) {
+              for (const ch of lines[end]) {
+                if (ch === '{') {
+                  depth++;
+                  opened = true;
+                } else if (ch === '}') depth--;
+              }
+              if (opened && depth <= 0) break;
+            }
+            const span = Math.min(end, lines.length - 1) - i + 1;
+            if (opened && span >= 70) hits.push({ path: file.path, line: i + 1, snippet: `function spans ${span} lines: ${line.trim().slice(0, 120)}` });
+          });
+        }
+      }
+      if (hits.length === 0 || functions < 4) return null;
+      return { strength: clamp(hits.length / 4) * clamp(0.5 + hits.length / functions), evidence: pick(hits) };
+    },
+  },
+  {
+    id: 'human-terse-identifiers',
+    name: 'Terse, abbreviated names',
+    kind: 'human',
+    weight: 1.2,
+    description: 'Short names such as cb, tmp or res instead of fully spelled-out identifiers.',
+    detect({ files }) {
+      const re = /\b(?:function|const|let|var|def|fn|class|struct)\s+([A-Za-z_$][\w$]*)/g;
+      const short: LineMatch[] = [];
+      let total = 0;
+      let shortCount = 0;
+      for (const file of files) {
+        if (!['JavaScript', 'TypeScript', 'Python', 'Go', 'Rust', 'Java', 'C#', 'PHP'].includes(file.language)) continue;
+        file.content.split('\n').forEach((line, i) => {
+          for (const m of line.matchAll(re)) {
+            total++;
+            if (m[1].length >= 2 && m[1].length <= 3) {
+              shortCount++;
+              if (short.length < 40) short.push({ path: file.path, line: i + 1, snippet: line.trim().slice(0, 200) });
+            }
+          }
+        });
+      }
+      if (total < 12) return null;
+      const share = shortCount / total;
+      return share >= 0.2 ? { strength: clamp(share / 0.4), evidence: pick(short) } : null;
+    },
+  },
+  {
+    id: 'human-todo-ownership',
+    name: 'Owned TODOs and dated notes',
+    kind: 'human',
+    weight: 1.2,
+    description: 'TODOs tagged with a person or date, which generated placeholders rarely include.',
+    detect({ files }) {
+      const re =
+        /\b(todo|fixme|hack)\b[^\n]{0,14}(\(\s*[A-Za-z][\w.-]{1,20}\s*\)|@[A-Za-z0-9_-]{2,}|(19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2})/i;
+      const hits = scan(files, re, true);
+      return hits.length ? { strength: clamp(hits.length / 3), evidence: pick(hits) } : null;
     },
   },
 ];

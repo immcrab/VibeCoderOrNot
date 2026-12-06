@@ -212,9 +212,12 @@ const SCAN_STEPS = [
   ['Commit history', 'Latest 100 commits: how often and how tersely the code changed.'],
   ['File tree', 'Every path in the repo; skips node_modules, build output, lockfiles, minified and generated files.'],
   ['Source files', 'Up to 30 of the largest source files (JS, TS, Python, Go, Rust, C/C++, C#, Java, PHP, HTML, CSS).'],
-  ['Indicator library', '16 heuristics: narrating comments, placeholder phrasing, emoji logs, debug leftovers, style drift…'],
-  ['NVIDIA model review', 'Code is chunked and reviewed by an NVIDIA model that quotes the lines it flags.'],
-  ['Scoring', 'Weighted evidence from both sources, with a confidence level.'],
+  [
+    'Indicator library',
+    '25 heuristics: narrating comments, tag-heavy docstrings, non-English comments, long functions, debug leftovers, style drift…',
+  ],
+  ['NVIDIA model review', 'Code is chunked; each chunk is scored on five rubric dimensions and the chunks must agree.'],
+  ['Scoring', 'Both sources are blended; disagreement lowers the model weight and the confidence level.'],
 ] as const;
 
 /** Explains what the Worker is doing while a single analysis runs (it reports only when done). */
@@ -295,14 +298,12 @@ function FindingSection({ id, kind, findings, report }: { id: string; kind: keyo
                 <span className="rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] text-neutral-400">
                   {f.source === 'model' ? 'NVIDIA model' : 'heuristic'}
                 </span>
-                {f.source === 'heuristic' && (
-                  <div className="mt-2">
-                    <Bar value={f.strength * 100} className={style.bar} />
-                    <div className="mt-1 text-[11px] text-neutral-500">
-                      strength {Math.round(f.strength * 100)}% · weight {f.weight}
-                    </div>
+                <div className="mt-2">
+                  <Bar value={f.strength * 100} className={style.bar} />
+                  <div className="mt-1 text-[11px] text-neutral-500">
+                    strength {Math.round(f.strength * 100)}%{f.source === 'heuristic' ? ` · weight ${f.weight}` : ''}
                   </div>
-                )}
+                </div>
               </div>
             </summary>
             {f.evidence.map((e, j) => (
@@ -385,6 +386,14 @@ function ScannedFiles({ report }: { report: RepoReport }) {
   );
 }
 
+const DIMENSION_LABELS: Record<string, string> = {
+  comment_style: 'Comment style',
+  naming_and_structure: 'Naming & structure',
+  error_handling: 'Error handling',
+  specificity: 'Generic scaffolding',
+  polish: 'Uniformity & boilerplate',
+};
+
 export function Report({ report }: { report: RepoReport }) {
   const { repo, stats, model } = report;
   const modelOk = model.status === 'ok' || model.status === 'partial';
@@ -427,8 +436,16 @@ export function Report({ report }: { report: RepoReport }) {
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Files analyzed" value={`${stats.filesAnalyzed} / ${stats.filesDiscovered}`} />
         <Stat label="Lines analyzed" value={stats.linesAnalyzed.toLocaleString()} />
-        <Stat label="Heuristic score" value={report.heuristicScore === null ? '—' : `${report.heuristicScore}%`} hint="45% of final" />
-        <Stat label="Model score" value={model.score === null ? '—' : `${model.score}%`} hint={modelOk ? '55% of final' : model.status} />
+        <Stat
+          label="Heuristic score"
+          value={report.heuristicScore === null ? '—' : `${report.heuristicScore}%`}
+          hint={report.blend ? `${Math.round(report.blend.heuristic * 100)}% of final` : 'used alone'}
+        />
+        <Stat
+          label="Model score"
+          value={model.score === null ? '—' : `${model.score}%`}
+          hint={report.blend ? `${Math.round(report.blend.model * 100)}% of final` : model.status}
+        />
       </div>
 
       <div className="card mt-4 p-4">
@@ -440,6 +457,31 @@ export function Report({ report }: { report: RepoReport }) {
           </span>
         </div>
         {model.summary && <p className="mt-2 text-sm leading-relaxed text-neutral-300">{model.summary}</p>}
+        {Object.keys(model.dimensions ?? {}).length > 0 && (
+          <div className="mt-4">
+            <div className="text-xs uppercase tracking-wide text-neutral-500">Dimension scores · higher means more AI-associated</div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {Object.entries(model.dimensions ?? {}).map(([key, value]) => (
+                <div key={key}>
+                  <div className="flex justify-between text-xs text-neutral-400">
+                    <span>{DIMENSION_LABELS[key] ?? key}</span>
+                    <span className="tabular-nums">{value}%</span>
+                  </div>
+                  <div className="mt-1">
+                    <Bar value={value ?? 0} className="bg-red-500/80" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {typeof model.spread === 'number' && (
+              <p className="mt-2 text-xs text-neutral-500">
+                {model.chunksAnalyzed > 1
+                  ? `Chunk scores varied by ±${model.spread} points across ${model.chunksAnalyzed} reviews (${model.consistency}).`
+                  : 'One chunk reviewed, so cross-chunk agreement is not available.'}
+              </p>
+            )}
+          </div>
+        )}
         {model.message && <p className="mt-2 text-sm text-orange-300">{model.message}</p>}
       </div>
 
