@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { GitHubToken } from '../components';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -34,6 +35,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               ))}
             </div>
           </nav>
+          <div className="mt-4 hidden md:block">
+            <GitHubToken />
+          </div>
           <div className="mt-auto hidden rounded-lg border border-neutral-800 p-3 md:block">
             <div className="font-serif text-base font-light">How sure is this?</div>
             <p className="mt-1 text-xs leading-relaxed text-neutral-400">

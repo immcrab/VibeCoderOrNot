@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { Evidence, Finding, RepoReport } from '../worker/types.ts';
+import { getTokenInfo } from './lib/api';
+import { loadToken, saveToken, subscribeToken, TOKEN_URL } from './lib/token';
 
 export function scoreColor(score: number | null): string {
   if (score === null) return 'text-neutral-400';
@@ -84,6 +86,112 @@ export function Spinner({ text }: { text: string }) {
     <div className="flex items-center gap-3 text-neutral-300" role="status">
       <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-neutral-200 border-t-transparent" />
       {text}
+    </div>
+  );
+}
+
+type TokenStatus =
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'ok'; login: string; limit: number | null; remaining: number | null }
+  | { state: 'error'; message: string };
+
+/** Lets the visitor use their own GitHub token; it stays in this browser and is never stored on the server. */
+export function GitHubToken() {
+  const [saved, setSaved] = useState('');
+  const [input, setInput] = useState('');
+  const [status, setStatus] = useState<TokenStatus>({ state: 'idle' });
+
+  useEffect(() => {
+    const sync = () => setSaved(loadToken());
+    sync();
+    return subscribeToken(sync);
+  }, []);
+
+  // Check the saved token once so the box can show whose it is and how much limit is left.
+  useEffect(() => {
+    if (!saved) return setStatus({ state: 'idle' });
+    let active = true;
+    setStatus({ state: 'checking' });
+    getTokenInfo().then(
+      (info) => {
+        if (active) setStatus({ state: 'ok', login: info.login, limit: info.limit, remaining: info.remaining });
+      },
+      (err: Error) => {
+        if (active) setStatus({ state: 'error', message: err.message });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [saved]);
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!input.trim()) return;
+    saveToken(input);
+    setInput('');
+  }
+
+  return (
+    <div className="rounded-lg border border-neutral-800 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-serif text-base font-light">GitHub token</span>
+        <a href={TOKEN_URL} target="_blank" rel="noreferrer" className="text-xs text-neutral-500 hover:text-neutral-200">
+          Create one ↗
+        </a>
+      </div>
+
+      {saved ? (
+        <>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-400">Using the token saved in this browser.</p>
+          {status.state === 'checking' && <p className="mt-2 text-xs text-neutral-500">Checking token…</p>}
+          {status.state === 'ok' && (
+            <p className="mt-2 text-xs text-neutral-400">
+              Signed in as{' '}
+              <a
+                href={`https://github.com/${status.login}`}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-white hover:underline"
+              >
+                @{status.login}
+              </a>
+              {status.remaining !== null &&
+                ` · ${status.remaining.toLocaleString()}${status.limit !== null ? ` of ${status.limit.toLocaleString()}` : ''} requests left this hour`}
+            </p>
+          )}
+          {status.state === 'error' && <p className="mt-2 text-xs text-red-400">{status.message}</p>}
+          <button onClick={() => saveToken('')} className="mt-3 rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500">
+            Remove
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+            Optional. Raises the GitHub limit from 60 to 5,000 requests an hour for your scans. Kept in this browser only and
+            never stored on the server.
+          </p>
+          <form onSubmit={submit}>
+            <label htmlFor="github-token" className="sr-only">
+              GitHub token
+            </label>
+            <input
+              id="github-token"
+              type="password"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="ghp_… or github_pat_…"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-2 w-full rounded-md border border-neutral-800 bg-transparent px-2 py-1.5 font-mono text-xs outline-none focus:border-neutral-600"
+            />
+            <button disabled={!input.trim()} className="btn-primary mt-2 w-full py-1 text-xs disabled:opacity-40">
+              Use this token
+            </button>
+          </form>
+        </>
+      )}
     </div>
   );
 }

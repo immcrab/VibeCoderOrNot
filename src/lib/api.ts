@@ -1,5 +1,6 @@
 import type { AccountSummary } from '../../worker/scoring/score.ts';
 import type { RepoReport, RepoSummary } from '../../worker/types.ts';
+import { loadToken } from './token';
 
 export type { AccountSummary, RepoReport, RepoSummary };
 
@@ -7,9 +8,14 @@ export type { AccountSummary, RepoReport, RepoSummary };
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '');
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
+  // A token the visitor saved in this browser raises the GitHub API limit for their scans.
+  const token = loadToken();
   const res = await fetch(API_URL + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(token ? { 'X-GitHub-Token': token } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({ error: `Request failed (${res.status}).` }));
@@ -34,3 +40,13 @@ export async function analyzeRepo(fullName: string): Promise<RepoReport> {
 
 export const getSummary = (username: string, repos: string[]) =>
   request<AccountSummary>('/api/summary', { username, repos });
+
+export interface TokenInfo {
+  login: string;
+  name: string | null;
+  limit: number | null;
+  remaining: number | null;
+}
+
+/** Checks the saved token against GitHub and returns whose it is and what limit is left. */
+export const getTokenInfo = () => request<TokenInfo>('/api/token');

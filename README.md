@@ -28,6 +28,7 @@ Raises the GitHub limit from 60 to 5000 requests/hour. A fine-grained token with
 
 - Local: set `GITHUB_TOKEN` in `.dev.vars`.
 - Production: `npx wrangler secret put GITHUB_TOKEN`
+- Visitors: each visitor can paste their own token in the sidebar ("GitHub token"). It is kept in that browser's `localStorage`, sent to the Worker in an `X-GitHub-Token` header, used for that request only and never stored. Their token wins over the Worker secret, so the API works without one. `GET /api/token` checks a pasted token and returns its login and remaining rate limit.
 
 ## 4. Deploy the Worker (API)
 
@@ -58,6 +59,7 @@ npm run dev          # frontend on http://localhost:3000 (.env.development point
 | Method | Path | Body |
 |---|---|---|
 | GET | `/api/health` | |
+| GET | `/api/token` | checks the `X-GitHub-Token` header |
 | GET | `/api/user/:username` | lists public repos |
 | POST | `/api/analyze` | `{ "repo": "owner/name", "refresh": false }` |
 | POST | `/api/summary` | `{ "username": "...", "repos": ["owner/name"] }` (uses cached reports) |

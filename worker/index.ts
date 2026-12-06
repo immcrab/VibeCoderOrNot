@@ -1,11 +1,12 @@
 import { accountSummary, analyzeRepo, errorStatus, getUserRepos } from './routes/api.ts';
+import { describeToken, isValidGitHubToken } from './scanner/github.ts';
 import type { Env } from './env.ts';
 
 function cors(env: Env): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, X-GitHub-Token',
   };
 }
 
@@ -28,13 +29,29 @@ export default {
     const { pathname } = new URL(request.url);
 
     try {
+      // A visitor can paste their own token on the site. It is used for this request only, never stored.
+      const token = (request.headers.get('X-GitHub-Token') ?? '').trim();
+      if (token && !isValidGitHubToken(token)) {
+        return json(env, { error: 'That does not look like a GitHub token (ghp_… or github_pat_…).' }, 400);
+      }
+
       if (pathname === '/api/health') {
-        return json(env, { ok: true, model: env.NVIDIA_MODEL || null, nvidiaConfigured: !!env.NVIDIA_API_KEY, githubToken: !!env.GITHUB_TOKEN });
+        return json(env, {
+          ok: true,
+          model: env.NVIDIA_MODEL || null,
+          nvidiaConfigured: !!env.NVIDIA_API_KEY,
+          githubToken: !!(token || env.GITHUB_TOKEN),
+        });
+      }
+
+      if (pathname === '/api/token' && request.method === 'GET') {
+        if (!token) return json(env, { error: 'Paste a GitHub token first.' }, 400);
+        return json(env, await describeToken(token));
       }
 
       const userMatch = pathname.match(/^\/api\/user\/([^/]+)$/);
       if (userMatch && request.method === 'GET') {
-        return json(env, await getUserRepos(env, decodeURIComponent(userMatch[1])));
+        return json(env, await getUserRepos(env, decodeURIComponent(userMatch[1]), token));
       }
 
       if (pathname === '/api/analyze' && request.method === 'POST') {
@@ -45,7 +62,7 @@ export default {
         }
         const body = await readBody(request);
         const [owner, name] = String(body.repo ?? '').split('/');
-        return json(env, await analyzeRepo(env, owner ?? '', name ?? '', body.refresh === true));
+        return json(env, await analyzeRepo(env, owner ?? '', name ?? '', body.refresh === true, token));
       }
 
       if (pathname === '/api/summary' && request.method === 'POST') {

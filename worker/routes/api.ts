@@ -21,21 +21,21 @@ export class HttpError extends Error {
   }
 }
 
-export async function getUserRepos(env: Env, username: string) {
+export async function getUserRepos(env: Env, username: string, token?: string) {
   if (!isValidUser(username)) throw new HttpError('Invalid GitHub username.', 400);
   const key = `user:${username.toLowerCase()}`;
   const cached = await env.CACHE.get(key, 'json');
   if (cached) return cached;
-  const repos = await listUserRepos(env, username);
+  const repos = await listUserRepos(env, username, token);
   const result = { username, repos };
   await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: USER_TTL });
   return result;
 }
 
-export async function analyzeRepo(env: Env, owner: string, name: string, refresh: boolean): Promise<RepoReport> {
+export async function analyzeRepo(env: Env, owner: string, name: string, refresh: boolean, token?: string): Promise<RepoReport> {
   if (!isValidUser(owner) || !isValidRepo(name)) throw new HttpError('Invalid repository name.', 400);
 
-  const meta = await getRepoMeta(env, owner, name);
+  const meta = await getRepoMeta(env, owner, name, token);
   const key = reportKey(meta.fullName);
   if (!refresh) {
     const cached = await env.CACHE.get<RepoReport>(key, 'json');
@@ -43,7 +43,7 @@ export async function analyzeRepo(env: Env, owner: string, name: string, refresh
     if (cached && cached.repo.pushedAt === meta.pushedAt && cached.model.status !== 'failed') return cached;
   }
 
-  const contents = await fetchRepoContents(env, meta.owner, meta.name, meta.defaultBranch);
+  const contents = await fetchRepoContents(env, meta.owner, meta.name, meta.defaultBranch, token);
   const linesAnalyzed = contents.files.reduce((a, f) => a + f.lines, 0);
   const languages: Record<string, number> = {};
   for (const f of contents.files) languages[f.language] = (languages[f.language] ?? 0) + f.lines;

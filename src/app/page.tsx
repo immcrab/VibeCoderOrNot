@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { GitHubToken } from '../components';
 import { parseTarget } from '../../worker/scanner/target.ts';
 
 const EXAMPLES = [
@@ -77,6 +78,10 @@ export default function Home() {
           </li>
         ))}
       </ul>
+
+      <div className="mt-6 md:hidden">
+        <GitHubToken />
+      </div>
 
       <h2 className="mt-20 text-3xl">How it works</h2>
       <ol className="mt-4">

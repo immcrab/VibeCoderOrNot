@@ -36,28 +36,39 @@ export class GitHubError extends Error {
   }
 }
 
-async function gh(env: Env, path: string): Promise<Response> {
+// Tokens a visitor can paste into the site: classic (ghp_…, gho_…, …) and fine-grained (github_pat_…).
+const TOKEN_RE = /^(gh[pousr]_[A-Za-z0-9]{36,249}|github_pat_[A-Za-z0-9_]{40,249})$/;
+
+export function isValidGitHubToken(token: string): boolean {
+  return TOKEN_RE.test(token);
+}
+
+function apiHeaders(auth?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'User-Agent': 'VibeCoderOrNot',
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
   };
-  if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  if (auth) headers.Authorization = `Bearer ${auth}`;
+  return headers;
+}
 
-  const res = await fetch(API + path, { headers });
+/** A token the visitor supplied for this request wins over the Worker secret; neither is stored. */
+async function gh(env: Env, path: string, token?: string): Promise<Response> {
+  const res = await fetch(API + path, { headers: apiHeaders(token || env.GITHUB_TOKEN) });
   if (res.ok) return res;
   if (res.status === 404) throw new GitHubError('Not found on GitHub (or private).', 404);
   if (res.status === 409) throw new GitHubError('Repository is empty.', 409);
   if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
-    throw new GitHubError('GitHub API rate limit reached. Configure GITHUB_TOKEN or try again later.', 429);
+    throw new GitHubError('GitHub API rate limit reached. Add your own GitHub token in the sidebar or try again later.', 429);
   }
   throw new GitHubError(`GitHub API error ${res.status}.`, 502);
 }
 
-export async function listUserRepos(env: Env, username: string): Promise<RepoSummary[]> {
+export async function listUserRepos(env: Env, username: string, token?: string): Promise<RepoSummary[]> {
   const repos: RepoSummary[] = [];
   for (let page = 1; page <= LIMITS.maxRepoPages; page++) {
-    const res = await gh(env, `/users/${username}/repos?per_page=100&page=${page}&sort=pushed`);
+    const res = await gh(env, `/users/${username}/repos?per_page=100&page=${page}&sort=pushed`, token);
     const batch = (await res.json()) as any[];
     for (const r of batch) {
       repos.push({
@@ -79,8 +90,8 @@ export async function listUserRepos(env: Env, username: string): Promise<RepoSum
   return repos;
 }
 
-export async function getRepoMeta(env: Env, owner: string, repo: string) {
-  const r = (await (await gh(env, `/repos/${owner}/${repo}`)).json()) as any;
+export async function getRepoMeta(env: Env, owner: string, repo: string, token?: string) {
+  const r = (await (await gh(env, `/repos/${owner}/${repo}`, token)).json()) as any;
   return {
     owner: r.owner.login as string,
     name: r.name as string,
@@ -90,6 +101,24 @@ export async function getRepoMeta(env: Env, owner: string, repo: string) {
     stars: r.stargazers_count as number,
     defaultBranch: r.default_branch as string,
     pushedAt: r.pushed_at as string,
+  };
+}
+
+/** Checks a visitor's token and reports whose it is and what rate limit it has left. */
+export async function describeToken(token: string) {
+  const res = await fetch(`${API}/user`, { headers: apiHeaders(token) });
+  if (!res.ok) {
+    if (res.status === 401) throw new GitHubError('GitHub rejected this token. Copy it again in full and check that it has not expired.', 401);
+    throw new GitHubError(`GitHub API error ${res.status}.`, 502);
+  }
+  const user = (await res.json()) as { login: string; name: string | null };
+  const limit = Number(res.headers.get('x-ratelimit-limit'));
+  const remaining = Number(res.headers.get('x-ratelimit-remaining'));
+  return {
+    login: user.login,
+    name: user.name ?? null,
+    limit: Number.isFinite(limit) ? limit : null,
+    remaining: Number.isFinite(remaining) ? remaining : null,
   };
 }
 
@@ -156,11 +185,11 @@ export interface RepoContents {
   treeTruncated: boolean;
 }
 
-export async function fetchRepoContents(env: Env, owner: string, repo: string, branch: string): Promise<RepoContents> {
+export async function fetchRepoContents(env: Env, owner: string, repo: string, branch: string, token?: string): Promise<RepoContents> {
   let commits: CommitInfo[] = [];
   let headSha = branch;
   try {
-    const res = await gh(env, `/repos/${owner}/${repo}/commits?per_page=100&sha=${encodeURIComponent(branch)}`);
+    const res = await gh(env, `/repos/${owner}/${repo}/commits?per_page=100&sha=${encodeURIComponent(branch)}`, token);
     const list = (await res.json()) as any[];
     commits = list.map((c) => ({ message: c.commit.message as string, date: c.commit.author?.date as string }));
     if (list[0]?.sha) headSha = list[0].sha;
@@ -172,7 +201,7 @@ export async function fetchRepoContents(env: Env, owner: string, repo: string, b
     throw err;
   }
 
-  const treeRes = await gh(env, `/repos/${owner}/${repo}/git/trees/${headSha}?recursive=1`);
+  const treeRes = await gh(env, `/repos/${owner}/${repo}/git/trees/${headSha}?recursive=1`, token);
   const tree = (await treeRes.json()) as { tree: TreeEntry[]; truncated: boolean };
   const selected = selectFiles(tree.tree);
   const readmeEntry = tree.tree.find((e) => e.type === 'blob' && /^readme(\.(md|markdown|rst|txt))?$/i.test(e.path));
