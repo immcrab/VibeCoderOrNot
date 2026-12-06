@@ -8,7 +8,7 @@ import type { RepoReport } from '../types.ts';
 
 const REPORT_TTL = 60 * 60 * 24 * 7;
 const USER_TTL = 60 * 10;
-const MAX_SUMMARY_REPOS = 100;
+const MAX_SUMMARY_REPOS = 500;
 const REPORT_VERSION = 'v2';
 
 const reportKey = (fullName: string) => `report:${REPORT_VERSION}:${fullName.toLowerCase()}`;

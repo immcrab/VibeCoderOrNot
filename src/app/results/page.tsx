@@ -6,7 +6,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { Bar, ScoreHero, scoreColor, Spinner, Stat, useElapsed } from '../../components';
 import { analyzeRepo, getSummary, getUserRepos, type AccountSummary, type RepoSummary } from '../../lib/api';
 
-const MAX_SELECTED = 25;
+// Matches the Worker's /api/summary limit, so "select all" always produces a summary.
+const MAX_SELECTED = 500;
 const DEFAULT_SELECTED = 10;
 
 const repoLink = (fullName: string) => `/repo/?r=${encodeURIComponent(fullName)}`;
@@ -59,6 +60,10 @@ function AccountPage() {
     setSelected(next);
   }
 
+  function selectAll() {
+    setSelected(new Set(repos?.slice(0, MAX_SELECTED).map((r) => r.fullName) ?? []));
+  }
+
   async function analyzeSelected() {
     const list = [...selected];
     const current: [string, RepoStatus][] = list.map((name) => [name, { state: 'queued' }]);
@@ -86,6 +91,8 @@ function AccountPage() {
 
   if (error) return <div className="card border-red-900/60 p-6 text-red-400">Error: {error}</div>;
   if (!repos) return <Spinner text={`Loading public repositories of ${username}…`} />;
+
+  const allSelected = repos.length > 0 && repos.every((r) => selected.has(r.fullName));
 
   const header = (
     <div className="flex items-center gap-4">
@@ -198,14 +205,26 @@ function AccountPage() {
     <div>
       {header}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-neutral-400">Pick up to {MAX_SELECTED} repositories. Recent original repos are preselected.</p>
-        <button
-          onClick={analyzeSelected}
-          disabled={selected.size === 0}
-          className="btn-primary px-5 py-2 disabled:opacity-40"
-        >
-          Analyze {selected.size} selected
-        </button>
+        <p className="text-sm text-neutral-400">
+          {selected.size} of {repos.length} selected. Recent original repos are preselected
+          {repos.length > MAX_SELECTED ? `; up to ${MAX_SELECTED} per scan` : ''}.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={allSelected ? () => setSelected(new Set()) : selectAll}
+            disabled={repos.length === 0}
+            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:border-neutral-500 disabled:opacity-40"
+          >
+            {allSelected ? 'Clear selection' : repos.length > MAX_SELECTED ? `Select first ${MAX_SELECTED}` : `Select all ${repos.length}`}
+          </button>
+          <button
+            onClick={analyzeSelected}
+            disabled={selected.size === 0}
+            className="btn-primary px-5 py-2 disabled:opacity-40"
+          >
+            Analyze {selected.size} selected
+          </button>
+        </div>
       </div>
       <ul className="mt-4 grid gap-2 sm:grid-cols-2">
         {repos.map((r) => (
