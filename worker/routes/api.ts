@@ -9,7 +9,7 @@ import type { RepoReport } from '../types.ts';
 const REPORT_TTL = 60 * 60 * 24 * 7;
 const USER_TTL = 60 * 10;
 const MAX_SUMMARY_REPOS = 100;
-const REPORT_VERSION = 'v1';
+const REPORT_VERSION = 'v2';
 
 const reportKey = (fullName: string) => `report:${REPORT_VERSION}:${fullName.toLowerCase()}`;
 
@@ -73,6 +73,7 @@ export async function analyzeRepo(env: Env, owner: string, name: string, refresh
       languages,
       commitsSampled: contents.commits.length,
       treeTruncated: contents.treeTruncated,
+      files: contents.files.map(({ path, language, lines }) => ({ path, language, lines })),
     },
     aiFindings: findings.filter((f) => f.kind === 'ai'),
     humanFindings: findings.filter((f) => f.kind === 'human'),

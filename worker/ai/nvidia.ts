@@ -93,6 +93,7 @@ async function callModel(env: Env, model: string, chunk: string): Promise<ModelR
     max_tokens: 1200,
     // Reasoning models otherwise spend the whole token budget thinking and return no content.
     chat_template_kwargs: { enable_thinking: false },
+    response_format: { type: 'json_object' },
   });
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -139,23 +140,23 @@ function toEvidence(item: ModelItem, files: SourceFile[]): Evidence | null {
 export async function analyzeWithModel(env: Env, files: SourceFile[]): Promise<ModelResult> {
   const model = env.NVIDIA_MODEL || DEFAULT_MODEL;
   if (!env.NVIDIA_API_KEY) {
-    return { name: model, status: 'skipped', message: 'NVIDIA_API_KEY is not configured; model analysis was not run.', score: null, chunksAnalyzed: 0, findings: [] };
+    return { name: model, status: 'skipped', message: 'NVIDIA_API_KEY is not configured; model analysis was not run.', score: null, chunksAnalyzed: 0, filesReviewed: [], findings: [] };
   }
   const chunks = buildChunks(files);
   if (chunks.length === 0) {
-    return { name: model, status: 'skipped', message: 'No source code to send to the model.', score: null, chunksAnalyzed: 0, findings: [] };
+    return { name: model, status: 'skipped', message: 'No source code to send to the model.', score: null, chunksAnalyzed: 0, filesReviewed: [], findings: [] };
   }
 
   const results = await Promise.allSettled(chunks.map((c) => callModel(env, model, c)));
-  const ok: { r: ModelResponse; size: number }[] = [];
+  const ok: { r: ModelResponse; size: number; chunk: string }[] = [];
   const errors: string[] = [];
   results.forEach((res, i) => {
-    if (res.status === 'fulfilled') ok.push({ r: res.value, size: chunks[i].length });
+    if (res.status === 'fulfilled') ok.push({ r: res.value, size: chunks[i].length, chunk: chunks[i] });
     else errors.push(res.reason instanceof Error ? res.reason.message : String(res.reason));
   });
 
   if (ok.length === 0) {
-    return { name: model, status: 'failed', message: errors[0] ?? 'Model analysis failed.', score: null, chunksAnalyzed: 0, findings: [] };
+    return { name: model, status: 'failed', message: errors[0] ?? 'Model analysis failed.', score: null, chunksAnalyzed: 0, filesReviewed: [], findings: [] };
   }
 
   const totalSize = ok.reduce((a, o) => a + o.size, 0);
@@ -193,6 +194,7 @@ export async function analyzeWithModel(env: Env, files: SourceFile[]): Promise<M
     score,
     summary: ok.map((o) => o.r.summary).filter(Boolean).join(' '),
     chunksAnalyzed: ok.length,
+    filesReviewed: ok.flatMap((o) => [...o.chunk.matchAll(/^=== FILE: (.+) \(/gm)].map((m) => m[1])),
     findings,
   };
 }

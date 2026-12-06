@@ -105,6 +105,10 @@ assert.equal(parseModelJson('<think>hmm {x}</think>```json\n{"ai_score": 130}\n`
 assert.throws(() => parseModelJson('no json here'));
 const raw = parseModelJson('{\n  "ai_score": 40,\n  "summary": "a\tb\nc \\"q\\" \\\\"\n}');
 assert.equal(raw.summary, 'a\tb\nc "q" \\');
+assert.deepEqual(
+  [...buildChunks([file('src/a b.ts', 'x'), file('lib/c.py', 'y', 'Python')])[0].matchAll(/^=== FILE: (.+) \(/gm)].map((m) => m[1]),
+  ['src/a b.ts', 'lib/c.py'],
+);
 assert.equal(buildChunks(Array.from({ length: 20 }, (_, i) => file(`f${i}.ts`, 'x'.repeat(5000)))).length, 3);
 
 console.log(`OK  ai sample=${aiHeuristic}  human sample=${humanHeuristic}`);

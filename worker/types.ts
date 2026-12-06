@@ -40,6 +40,8 @@ export interface ModelResult {
   score: number | null;
   summary?: string;
   chunksAnalyzed: number;
+  /** Paths of files the model actually reviewed. */
+  filesReviewed: string[];
   findings: Finding[];
 }
 
@@ -66,6 +68,7 @@ export interface RepoReport {
     languages: Record<string, number>;
     commitsSampled: number;
     treeTruncated: boolean;
+    files: { path: string; language: string; lines: number }[];
   };
   aiFindings: Finding[];
   humanFindings: Finding[];

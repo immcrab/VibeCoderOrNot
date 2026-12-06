@@ -1,6 +1,40 @@
 @import "tailwindcss";
 
+/* Warm charcoal palette: every neutral-* utility uses these tones. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, ui-serif, serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --color-neutral-50: #faf8f5;
+  --color-neutral-100: #f4f0eb;
+  --color-neutral-200: #e4dfd8;
+  --color-neutral-300: #cbc6bf;
+  --color-neutral-400: #a8a39c;
+  --color-neutral-500: #85817b;
+  --color-neutral-600: #63605b;
+  --color-neutral-700: #4a4844;
+  --color-neutral-800: #3a3936;
+  --color-neutral-900: #2c2c2a;
+  --color-neutral-950: #1c1c1b;
+}
+
 body {
-  background: #0d0d0f;
-  color: #e5e5e5;
+  background: #252523;
+  color: #f4f0eb;
+}
+
+/* Unlayered so it wins over font-weight utilities on headings. */
+h1,
+h2 {
+  font-family: var(--font-serif);
+  font-weight: 300;
+  letter-spacing: -0.01em;
+}
+
+.card {
+  @apply rounded-lg border border-neutral-800 bg-neutral-900/40;
+}
+
+.btn-primary {
+  @apply rounded-md bg-neutral-100 font-medium text-neutral-950 transition-colors hover:bg-white;
 }

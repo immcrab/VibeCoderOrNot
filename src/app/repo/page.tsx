@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
-import { Report, Spinner } from '../../components';
+import { Report, ScanSteps } from '../../components';
 import { analyzeRepo, type RepoReport } from '../../lib/api';
 
 function RepoPage() {
@@ -17,8 +17,8 @@ function RepoPage() {
     analyzeRepo(repo).then(setReport, (err: Error) => setError(err.message));
   }, [repo]);
 
-  if (error) return <p className="text-red-400">Error: {error}</p>;
-  if (!report) return <Spinner text={`Fetching and analyzing ${repo}… this can take up to a minute.`} />;
+  if (error) return <div className="card border-red-900/60 p-6 text-red-400">Could not analyze {repo}: {error}</div>;
+  if (!report) return <ScanSteps target={repo} />;
   return <Report report={report} />;
 }
 
