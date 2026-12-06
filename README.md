@@ -1,0 +1,67 @@
+# VibeCoderOrNot
+
+Enter a GitHub username or repository URL; get an estimate of how much AI was used to write the code, with evidence.
+
+- `src/` — Next.js frontend (static export, served by the Worker as static assets)
+- `worker/` — Cloudflare Worker API
+  - `scanner/` GitHub REST scanning · `detection/` indicator library · `ai/` NVIDIA API · `scoring/` scoring · `routes/` endpoints
+
+The score combines an internal heuristic indicator library (45%) with an NVIDIA model review (55%). It is an estimate, not proof of authorship. Without `NVIDIA_API_KEY` the model step is reported as skipped and only heuristics are used.
+
+## 1. Install
+
+```bash
+npm install
+npm test            # self-check of scanner filters, detection and scoring
+```
+
+## 2. NVIDIA API key
+
+Get a key at https://build.nvidia.com. Model is set by `NVIDIA_MODEL` in `wrangler.jsonc` (default `nvidia/nemotron-3.5-lightning-30b-a3b`).
+
+- Local: copy `.env.example` to `.dev.vars` and set `NVIDIA_API_KEY`.
+- Production: `npx wrangler secret put NVIDIA_API_KEY`
+
+## 3. GitHub token (optional)
+
+Raises the GitHub limit from 60 to 5000 requests/hour. A fine-grained token with public-repo read access is enough.
+
+- Local: set `GITHUB_TOKEN` in `.dev.vars`.
+- Production: `npx wrangler secret put GITHUB_TOKEN`
+
+## 4. Deploy (Worker and frontend together)
+
+One Worker serves the static frontend (`out/`) and the API (`/api/*`) on the same origin. `wrangler deploy` runs `npm run build` first.
+
+```bash
+npx wrangler login
+npx wrangler kv namespace create CACHE   # put the printed id in wrangler.jsonc
+npx wrangler secret put NVIDIA_API_KEY
+npx wrangler deploy
+```
+
+Custom domain: `routes` in `wrangler.jsonc` maps `vibe.owenis.me`. The `owenis.me` zone must be on the same Cloudflare account. The app is also served at the `workers.dev` URL.
+
+## 5. Local development
+
+```bash
+npm run worker:dev   # API on http://localhost:8787 (reads .dev.vars)
+npm run dev          # frontend on http://localhost:3000 (.env.development points it at :8787)
+```
+
+## API
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/api/health` | |
+| GET | `/api/user/:username` | lists public repos |
+| POST | `/api/analyze` | `{ "repo": "owner/name", "refresh": false }` |
+| POST | `/api/summary` | `{ "username": "...", "repos": ["owner/name"] }` (uses cached reports) |
+
+## Limits
+
+Per repository: up to 30 source files (≤80 KB each, 600 lines each), 3 model chunks of ~20 KB, latest 100 commits. This keeps one analysis under the free-plan limit of 50 subrequests. Reports are cached in KV for 7 days and refreshed when the repo is pushed. Rate limit: 20 analyses per IP per minute.
+
+## Adding indicators
+
+Append an entry to `INDICATORS` in `worker/detection/indicators.ts`: `id`, `name`, `kind` (`ai`/`human`), `weight`, and a `detect()` returning `{ strength: 0..1, evidence }` or `null`.

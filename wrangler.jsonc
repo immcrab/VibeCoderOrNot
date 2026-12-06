@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vibecoderornot",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  // One Worker serves the static frontend (out/) and the API (/api/*) on the same origin.
+  "build": { "command": "npm run build" },
+  "assets": { "directory": "./out", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  "workers_dev": true,
+  "routes": [{ "pattern": "vibe.owenis.me", "custom_domain": true }],
+  "vars": {
+    "NVIDIA_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    // Only matters for cross-origin callers (e.g. local `next dev` on :3000).
+    "ALLOWED_ORIGIN": "*"
+  },
+  // Created with: npx wrangler kv namespace create CACHE
+  "kv_namespaces": [{ "binding": "CACHE", "id": "3aa1042b352f44749ef16e7029fba2e4" }],
+  // 20 analyses per IP per minute.
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }]
+  // Secrets (never commit): npx wrangler secret put NVIDIA_API_KEY / GITHUB_TOKEN
+}
