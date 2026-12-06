@@ -15,8 +15,8 @@ export default function Home() {
     if (!target) return setError('Enter a GitHub username or a repository URL like github.com/owner/repo.');
     router.push(
       target.type === 'repo'
-        ? `/repo?r=${encodeURIComponent(`${target.owner}/${target.repo}`)}`
-        : `/results?u=${encodeURIComponent(target.username)}`,
+        ? `/repo/?r=${encodeURIComponent(`${target.owner}/${target.repo}`)}`
+        : `/results/?u=${encodeURIComponent(target.username)}`,
     );
   }
 

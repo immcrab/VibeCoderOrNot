@@ -9,7 +9,7 @@ import { analyzeRepo, getSummary, getUserRepos, type AccountSummary, type RepoSu
 const MAX_SELECTED = 25;
 const DEFAULT_SELECTED = 10;
 
-const repoLink = (fullName: string) => `/repo?r=${encodeURIComponent(fullName)}`;
+const repoLink = (fullName: string) => `/repo/?r=${encodeURIComponent(fullName)}`;
 
 function AccountPage() {
   const username = useSearchParams().get('u') ?? '';

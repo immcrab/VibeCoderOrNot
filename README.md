@@ -2,7 +2,7 @@
 
 Enter a GitHub username or repository URL; get an estimate of how much AI was used to write the code, with evidence.
 
-- `src/` — Next.js frontend (static export, served by the Worker as static assets)
+- `src/` — Next.js frontend (static export, hosted on GitHub Pages)
 - `worker/` — Cloudflare Worker API
   - `scanner/` GitHub REST scanning · `detection/` indicator library · `ai/` NVIDIA API · `scoring/` scoring · `routes/` endpoints
 
@@ -29,9 +29,7 @@ Raises the GitHub limit from 60 to 5000 requests/hour. A fine-grained token with
 - Local: set `GITHUB_TOKEN` in `.dev.vars`.
 - Production: `npx wrangler secret put GITHUB_TOKEN`
 
-## 4. Deploy (Worker and frontend together)
-
-One Worker serves the static frontend (`out/`) and the API (`/api/*`) on the same origin. `wrangler deploy` runs `npm run build` first.
+## 4. Deploy the Worker (API)
 
 ```bash
 npx wrangler login
@@ -40,9 +38,17 @@ npx wrangler secret put NVIDIA_API_KEY
 npx wrangler deploy
 ```
 
-Custom domain: `routes` in `wrangler.jsonc` maps `vibe.owenis.me`. The `owenis.me` zone must be on the same Cloudflare account. The app is also served at the `workers.dev` URL.
+`ALLOWED_ORIGIN` in `wrangler.jsonc` must match the frontend origin (`https://vibe.owenis.me`).
 
-## 5. Local development
+## 5. Deploy the frontend (GitHub Pages)
+
+`.github/workflows/pages.yml` builds the static site on every push to `main` and publishes it to GitHub Pages, with `NEXT_PUBLIC_API_URL` pointing at the Worker. `public/CNAME` sets the custom domain.
+
+1. Repository Settings → Pages → Source: GitHub Actions.
+2. DNS for `owenis.me`: add `CNAME vibe → immcrab.github.io`.
+3. After the certificate is issued, enable "Enforce HTTPS" in Settings → Pages.
+
+## 6. Local development
 
 ```bash
 npm run worker:dev   # API on http://localhost:8787 (reads .dev.vars)

@@ -4,15 +4,12 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
-  // One Worker serves the static frontend (out/) and the API (/api/*) on the same origin.
-  "build": { "command": "npm run build" },
-  "assets": { "directory": "./out", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  // API only. The frontend is hosted on GitHub Pages at vibe.owenis.me.
   "workers_dev": true,
-  "routes": [{ "pattern": "vibe.owenis.me", "custom_domain": true }],
   "vars": {
     "NVIDIA_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
-    // Only matters for cross-origin callers (e.g. local `next dev` on :3000).
-    "ALLOWED_ORIGIN": "*"
+    // Local dev overrides this with ALLOWED_ORIGIN=* in .dev.vars.
+    "ALLOWED_ORIGIN": "https://vibe.owenis.me"
   },
   // Created with: npx wrangler kv namespace create CACHE
   "kv_namespaces": [{ "binding": "CACHE", "id": "3aa1042b352f44749ef16e7029fba2e4" }],

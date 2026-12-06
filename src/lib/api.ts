@@ -3,7 +3,7 @@ import type { RepoReport, RepoSummary } from '../../worker/types.ts';
 
 export type { AccountSummary, RepoReport, RepoSummary };
 
-// Empty in production: the Worker serves the frontend and API on one origin.
+// Set at build time: .env.development locally, the Pages workflow in production.
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '');
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
