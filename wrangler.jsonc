@@ -4,12 +4,12 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
-  // API only. The frontend is hosted on GitHub Pages at vibe.owenis.me.
+  // API only. The frontend is hosted on GitHub Pages at immcrab.github.io/VibeCoderOrNot.
   "workers_dev": true,
   "vars": {
     "NVIDIA_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
     // Local dev overrides this with ALLOWED_ORIGIN=* in .dev.vars.
-    "ALLOWED_ORIGIN": "https://vibe.owenis.me"
+    "ALLOWED_ORIGIN": "https://immcrab.github.io"
   },
   // Created with: npx wrangler kv namespace create CACHE
   "kv_namespaces": [{ "binding": "CACHE", "id": "3aa1042b352f44749ef16e7029fba2e4" }],

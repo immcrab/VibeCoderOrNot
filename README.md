@@ -38,15 +38,13 @@ npx wrangler secret put NVIDIA_API_KEY
 npx wrangler deploy
 ```
 
-`ALLOWED_ORIGIN` in `wrangler.jsonc` must match the frontend origin (`https://vibe.owenis.me`).
+`ALLOWED_ORIGIN` in `wrangler.jsonc` must match the frontend origin (`https://immcrab.github.io`).
 
 ## 5. Deploy the frontend (GitHub Pages)
 
-`.github/workflows/pages.yml` builds the static site on every push to `main` and publishes it to GitHub Pages, with `NEXT_PUBLIC_API_URL` pointing at the Worker. `public/CNAME` sets the custom domain.
+`.github/workflows/pages.yml` builds the static site on every push to `main` and publishes it to GitHub Pages, with `NEXT_PUBLIC_API_URL` pointing at the Worker and `NEXT_BASE_PATH=/VibeCoderOrNot`. Live at https://immcrab.github.io/VibeCoderOrNot/.
 
 1. Repository Settings → Pages → Source: GitHub Actions.
-2. DNS for `owenis.me`: add `CNAME vibe → immcrab.github.io`.
-3. After the certificate is issued, enable "Enforce HTTPS" in Settings → Pages.
 
 ## 6. Local development
 

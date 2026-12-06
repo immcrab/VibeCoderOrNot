@@ -28,6 +28,7 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: https://vibecoderornot.imcrabfr.workers.dev
+          NEXT_BASE_PATH: /VibeCoderOrNot
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
